@@ -7,14 +7,15 @@ const createUser = async (name, email, hashedPassword, role = "employee") => {
     await client.query("BEGIN");
 
     const userInsertQuery = `
-      INSERT INTO users (email, password_hash, role_id)
+      INSERT INTO users (email, password_hash, role_id, is_verified)
       VALUES (
         $1,
         $2,
         COALESCE(
           (SELECT id FROM roles WHERE role_name = $3),
           (SELECT id FROM roles WHERE role_name = 'employee')
-        )
+        ),
+        FALSE
       )
       RETURNING id
     `;
@@ -41,7 +42,8 @@ const createUser = async (name, email, hashedPassword, role = "employee") => {
           u.id,
           p.full_name AS name,
           u.email,
-          r.role_name AS role
+          r.role_name AS role,
+          u.is_verified
         FROM users u
         JOIN profiles p ON p.user_id = u.id
         JOIN roles r ON r.id = u.role_id
@@ -69,6 +71,7 @@ const findUserByEmail = async (email) => {
         u.email,
         u.password_hash AS password,
         r.role_name AS role,
+        u.is_verified,
         p.phone,
         p.bio
       FROM users u
@@ -89,7 +92,8 @@ const getAllUsers = async () => {
         u.id,
         p.full_name AS name,
         u.email,
-        r.role_name AS role
+        r.role_name AS role,
+        u.is_verified
       FROM users u
       JOIN profiles p ON p.user_id = u.id
       JOIN roles r ON r.id = u.role_id
@@ -130,7 +134,8 @@ const updateUserProfile = async (id, name, email) => {
           u.id,
           p.full_name AS name,
           u.email,
-          r.role_name AS role
+          r.role_name AS role,
+          u.is_verified
         FROM users u
         JOIN profiles p ON p.user_id = u.id
         JOIN roles r ON r.id = u.role_id
@@ -147,6 +152,34 @@ const updateUserProfile = async (id, name, email) => {
   } finally {
     client.release();
   }
+};
+
+const updateUserPassword = async (userId, hashedPassword) => {
+  const result = await pool.query(
+    `
+      UPDATE users
+      SET password_hash = $1
+      WHERE id = $2
+      RETURNING id, email
+    `,
+    [hashedPassword, userId]
+  );
+
+  return result.rows[0];
+};
+
+const verifyUserEmail = async (userId) => {
+  const result = await pool.query(
+    `
+      UPDATE users
+      SET is_verified = TRUE
+      WHERE id = $1
+      RETURNING id, email, is_verified
+    `,
+    [userId]
+  );
+
+  return result.rows[0];
 };
 
 const createLoginLog = async (emailAttempted, reason, ipAddress) => {
@@ -179,6 +212,8 @@ module.exports = {
   findUserByEmail,
   getAllUsers,
   updateUserProfile,
+  updateUserPassword,
+  verifyUserEmail,
   createLoginLog,
   getLoginLogs
 };
